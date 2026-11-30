@@ -1,0 +1,7 @@
+.theos/
+packages/
+dist/
+_ref/
+_ipa_extract/
+_xhs_extract/
+*.ipa
