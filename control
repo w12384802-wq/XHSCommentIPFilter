@@ -1,7 +1,7 @@
 Package: com.dy-cj.xhscommentipfilter
 Name: XHSCommentIPFilter
 Depends: mobilesubstrate (>= 0.9.5000)
-Version: 1.1.0
+Version: 1.2.0
 Architecture: iphoneos-arm64 iphoneos-arm64e
 Description: 小红书评论区 IP 地区筛选插件（注入版 dylib）
 Maintainer: dy-cj

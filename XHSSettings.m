@@ -59,12 +59,10 @@
     BOOL enabled = [defaults boolForKey:XHSIFDefaultsKeyEnabled];
     BOOL showUnknown = [defaults boolForKey:XHSIFDefaultsKeyShowUnknown];
     BOOL invert = [defaults boolForKey:XHSIFDefaultsKeyInvertFilter];
-    BOOL jsonFilter = [defaults boolForKey:XHSIFDefaultsKeyJSONFilter];
-    BOOL uiFallback = [defaults boolForKey:XHSIFDefaultsKeyUIFallback];
     NSString *regions = [defaults stringForKey:XHSIFDefaultsKeyAllowedRegions] ?: @"";
 
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"小红书评论IP地区筛选"
-                                                                   message:@"填写地区关键词，逗号分隔。如：广东,北京,上海\n三击评论区空白处可再次打开"
+                                                                   message:@"填写地区关键词，逗号分隔。如：广东,北京,上海\n任意页面三击屏幕可打开设置"
                                                             preferredStyle:UIAlertControllerStyleAlert];
 
     [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
@@ -90,20 +88,6 @@
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
         [defaults setBool:!invert forKey:XHSIFDefaultsKeyInvertFilter];
-        [defaults synchronize];
-    }]];
-
-    [alert addAction:[UIAlertAction actionWithTitle:(jsonFilter ? @"关闭 JSON 过滤" : @"开启 JSON 过滤")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        [defaults setBool:!jsonFilter forKey:XHSIFDefaultsKeyJSONFilter];
-        [defaults synchronize];
-    }]];
-
-    [alert addAction:[UIAlertAction actionWithTitle:(uiFallback ? @"关闭 UI 兜底" : @"开启 UI 兜底")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        [defaults setBool:!uiFallback forKey:XHSIFDefaultsKeyUIFallback];
         [defaults synchronize];
     }]];
 
