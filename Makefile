@@ -13,7 +13,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = XHSCommentIPFilter
 
-XHSCommentIPFilter_FILES = XHSCommentIPFilter.xm XHSDataSource.xm XHSRuntimeHooks.xm XHSRegionMatcher.m XHSSettings.m
+XHSCommentIPFilter_FILES = XHSCommentIPFilter.xm XHSRegionMatcher.m XHSSettings.m
 XHSCommentIPFilter_CFLAGS = -fobjc-arc -w
 XHSCommentIPFilter_FRAMEWORKS = UIKit Foundation
 XHSCommentIPFilter_LOGOS_DEFAULT_GENERATOR = internal
