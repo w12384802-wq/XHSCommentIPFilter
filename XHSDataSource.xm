@@ -4,8 +4,8 @@
 #import "XHSRegionMatcher.h"
 
 /*
- JSON 过滤仅在评论区打开时生效；默认关闭，避免误伤启动配置。
- 小红书评论字段：ip_location / ipLocation
+ JSON 过滤默认关闭，且默认不安装 NSJSONSerialization hook。
+ 仅当用户开启 JSON 过滤后才 %init，避免启动期与其他插件冲突闪退。
  */
 
 static BOOL XHSIFIsEnabled(void) {
@@ -199,6 +199,7 @@ static id XHSIFPreservePaginationAndFilterComments(id obj, NSInteger depth) {
     return obj;
 }
 
+%group XHSIFJSONGroup
 %hook NSJSONSerialization
 
 + (id)JSONObjectWithData:(NSData *)data options:(NSJSONReadingOptions)opt error:(NSError **)error {
@@ -218,16 +219,20 @@ static id XHSIFPreservePaginationAndFilterComments(id obj, NSInteger depth) {
 }
 
 %end
+%end
 
 %ctor {
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSString *version = [defaults stringForKey:XHSIFDefaultsKeyPluginVersion];
-    if (![version isEqualToString:@"1.0"]) {
-        [defaults setBool:NO forKey:XHSIFDefaultsKeyJSONFilter];
-        [defaults setBool:NO forKey:XHSIFDefaultsKeyUIFallback];
-        [defaults setObject:@"1.0" forKey:XHSIFDefaultsKeyPluginVersion];
-        [defaults synchronize];
+    // 默认不 hook JSON。用户若已开启 JSON 过滤，延后安装，避开启动期。
+    if (!XHSIFJSONFilterEnabled()) {
+        NSLog(@"[XHSCommentIPFilter] v1.1 JSON hook skipped (disabled)");
+        return;
     }
-    NSLog(@"[XHSCommentIPFilter] v1.0 JSON filter=%@ (comment-panel only)",
-          XHSIFJSONFilterEnabled() ? @"ON" : @"OFF");
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        @try {
+            %init(XHSIFJSONGroup);
+            NSLog(@"[XHSCommentIPFilter] v1.1 JSON hook installed (deferred)");
+        } @catch (NSException *exception) {
+            NSLog(@"[XHSCommentIPFilter] JSON hook failed: %@", exception);
+        }
+    });
 }

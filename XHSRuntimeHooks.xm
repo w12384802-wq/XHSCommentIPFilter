@@ -5,8 +5,8 @@
 #import "XHSRegionMatcher.h"
 
 /*
- 仅 Hook 类名含 Comment 的目标，且延后到 App 启动后再安装。
- 不再 Hook 全局 NSMutableArray，避免启动闪退。
+ 延后安装；只 hook 签名为 void(*)(id,SEL,id) 的 Comment 相关 setter，
+ 避免把错误签名方法换成统一 IMP 导致启动/首页闪退。
  */
 
 static NSMutableDictionary<NSString *, NSValue *> *XHSIFOrigIMPMap;
@@ -16,7 +16,7 @@ static BOOL XHSIFIsEnabled(void) {
     return [[NSUserDefaults standardUserDefaults] boolForKey:XHSIFDefaultsKeyEnabled];
 }
 
-static BOOL XHSIFClassNameLooksLikeComment(Class cls) {
+static BOOL XHSIFClassNameLooksLikeNoteComment(Class cls) {
     NSString *name = NSStringFromClass(cls);
     if (name.length == 0) {
         return NO;
@@ -24,7 +24,33 @@ static BOOL XHSIFClassNameLooksLikeComment(Class cls) {
     if ([name hasPrefix:@"NS"] || [name hasPrefix:@"UI"] || [name hasPrefix:@"__"]) {
         return NO;
     }
-    return [name rangeOfString:@"Comment" options:NSCaseInsensitiveSearch].location != NSNotFound;
+    // 收窄范围，避免 hook 直播/商城等无关 Comment 类
+    BOOL hasComment = [name rangeOfString:@"Comment" options:NSCaseInsensitiveSearch].location != NSNotFound;
+    if (!hasComment) {
+        return NO;
+    }
+    BOOL looksNote =
+        [name rangeOfString:@"Note" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+        [name rangeOfString:@"XYPH" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+        [name rangeOfString:@"XYNote" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+        [name rangeOfString:@"FeedComment" options:NSCaseInsensitiveSearch].location != NSNotFound;
+    return looksNote;
+}
+
+static BOOL XHSIFSelectorLooksLikeIdSetter(Class cls, SEL sel) {
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) {
+        return NO;
+    }
+    const char *type = method_getTypeEncoding(m);
+    if (!type) {
+        return NO;
+    }
+    // 期望：v@:@@ 或带对齐数字的 v16@0:8@16 等，至少是 void + object + SEL + object
+    if (type[0] != 'v') {
+        return NO;
+    }
+    return strstr(type, "@") != NULL;
 }
 
 static void XHSIFStoreOrig(Class cls, SEL sel, IMP imp) {
@@ -43,7 +69,6 @@ static IMP XHSIFGetOrig(Class cls, SEL sel) {
 }
 
 static void XHSIFCallOrig(id self, SEL _cmd, id arg) {
-    // 子类可能继承父类被 hook 的方法，沿继承链找原始 IMP
     IMP orig = NULL;
     for (Class cls = [self class]; cls; cls = class_getSuperclass(cls)) {
         orig = XHSIFGetOrig(cls, _cmd);
@@ -72,11 +97,34 @@ static void XHSIFHookSelectorOnCommentClasses(const char *selName, IMP newImp) {
     NSInteger hooked = 0;
     for (unsigned int i = 0; i < count; i++) {
         Class cls = classes[i];
-        if (!XHSIFClassNameLooksLikeComment(cls)) {
+        if (!XHSIFClassNameLooksLikeNoteComment(cls)) {
             continue;
         }
         if (!class_respondsToSelector(cls, sel)) {
             continue;
+        }
+        if (!XHSIFSelectorLooksLikeIdSetter(cls, sel)) {
+            continue;
+        }
+        Method m = class_getInstanceMethod(cls, sel);
+        if (!m || class_getInstanceMethod(class_getSuperclass(cls), sel) == m) {
+            // 只 hook 本类真正实现的方法，避免重复 hook 继承来的 IMP
+            if (!class_getInstanceMethod(cls, sel)) {
+                continue;
+            }
+            unsigned int mc = 0;
+            Method *methods = class_copyMethodList(cls, &mc);
+            BOOL owns = NO;
+            for (unsigned int j = 0; j < mc; j++) {
+                if (method_getName(methods[j]) == sel) {
+                    owns = YES;
+                    break;
+                }
+            }
+            free(methods);
+            if (!owns) {
+                continue;
+            }
         }
         IMP orig = NULL;
         MSHookMessageEx(cls, sel, newImp, &orig);
@@ -85,7 +133,7 @@ static void XHSIFHookSelectorOnCommentClasses(const char *selName, IMP newImp) {
     }
     free(classes);
     if (hooked > 0) {
-        NSLog(@"[XHSCommentIPFilter] hooked %@ on %ld Comment classes", selName, (long)hooked);
+        NSLog(@"[XHSCommentIPFilter] hooked %@ on %ld NoteComment classes", selName, (long)hooked);
     }
 }
 
@@ -99,33 +147,25 @@ static void XHSIFInstallRuntimeHooks(void) {
     const char *commentArraySelectors[] = {
         "setComments:",
         "setCommentsArray:",
-        "setCommentsModelArray:",
-        "setCommentListModelArray:",
-        "setCommentModelArray:",
         "setCommentModels:",
-        "setCommentModelsList:",
         "setReplyComments:",
         "setSubComments:",
-        "setSubCommentList:",
         "setCommentList:",
         NULL
     };
     for (int i = 0; commentArraySelectors[i]; i++) {
         XHSIFHookSelectorOnCommentClasses(commentArraySelectors[i], (IMP)XHSIFHook_setComments);
     }
-    NSLog(@"[XHSCommentIPFilter] safe runtime hooks installed");
+    NSLog(@"[XHSCommentIPFilter] v1.1 safe runtime hooks installed");
 }
 
-static void XHSIFScheduleRuntimeHooks(void) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+%ctor {
+    // 延后更久，等首页稳定后再扫类表
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         @try {
             XHSIFInstallRuntimeHooks();
         } @catch (NSException *exception) {
             NSLog(@"[XHSCommentIPFilter] runtime hook install failed: %@", exception);
         }
     });
-}
-
-%ctor {
-    XHSIFScheduleRuntimeHooks();
 }

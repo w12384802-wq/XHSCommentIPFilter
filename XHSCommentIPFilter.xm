@@ -10,6 +10,7 @@
 @end
 
 static const void *kXHSIFHiddenFlag = &kXHSIFHiddenFlag;
+static BOOL XHSIFHooksInstalled = NO;
 
 static BOOL XHSIFUIFallbackEnabled(void) {
     return [[NSUserDefaults standardUserDefaults] boolForKey:XHSIFDefaultsKeyUIFallback];
@@ -88,13 +89,25 @@ static void XHSIFAttachTripleTap(UIViewController *vc) {
     [vc.view addGestureRecognizer:tripleTap];
 }
 
-#pragma mark - 可选 UI 兜底（默认关闭，避免空白占位）
+static Class XHSIFResolveClass(NSArray<NSString *> *names) {
+    for (NSString *name in names) {
+        Class cls = objc_getClass(name.UTF8String);
+        if (cls) {
+            return cls;
+        }
+    }
+    return Nil;
+}
 
+#pragma mark - 可选 UI 兜底（默认不安装，避免和 XHSNative 冲突闪退）
+
+%group XHSIFUILabelGroup
 %hook UILabel
 - (void)setText:(NSString *)text {
     %orig;
     XHSIFApplyUIFilter(self, text);
 }
+%end
 %end
 
 %group XHSIFYYLabelGroup
@@ -110,6 +123,7 @@ static void XHSIFAttachTripleTap(UIViewController *vc) {
 %end
 %end
 
+%group XHSIFCellReuseGroup
 %hook UICollectionViewCell
 - (void)prepareForReuse {
     XHSIFResetFilterState(self);
@@ -125,12 +139,9 @@ static void XHSIFAttachTripleTap(UIViewController *vc) {
     %orig;
 }
 %end
+%end
 
-#pragma mark - 评论容器：面板状态 + 三击设置
-// 9.55 实际类名（Swift）：
-//   XYOldNoteModule.NoteCommentContainerViewController
-//   XYNoteModule.NoteCommentListController
-//   XYOldNoteModule.NoteCommentFloatingController
+#pragma mark - 评论容器（延迟安装）
 
 %group XHSIFCommentContainerGroup
 %hook XHSIF_NoteCommentContainer
@@ -204,75 +215,109 @@ static void XHSIFAttachTripleTap(UIViewController *vc) {
 %end
 %end
 
-static Class XHSIFResolveClass(NSArray<NSString *> *names) {
-    for (NSString *name in names) {
-        Class cls = objc_getClass(name.UTF8String);
-        if (cls) {
-            return cls;
-        }
+static void XHSIFInstallDeferredHooks(void) {
+    if (XHSIFHooksInstalled) {
+        return;
     }
-    return Nil;
+    XHSIFHooksInstalled = YES;
+
+    @try {
+        Class containerCls = XHSIFResolveClass(@[
+            @"_TtC15XYOldNoteModule34NoteCommentContainerViewController",
+            @"XYOldNoteModule.NoteCommentContainerViewController",
+            @"NoteCommentContainerViewController"
+        ]);
+        if (containerCls) {
+            %init(XHSIFCommentContainerGroup, XHSIF_NoteCommentContainer = containerCls);
+            NSLog(@"[XHSCommentIPFilter] hooked container %@", NSStringFromClass(containerCls));
+        }
+
+        Class listCls = XHSIFResolveClass(@[
+            @"_TtC12XYNoteModule25NoteCommentListController",
+            @"XYNoteModule.NoteCommentListController",
+            @"NoteCommentListController"
+        ]);
+        if (listCls) {
+            %init(XHSIFCommentListGroup, XHSIF_NoteCommentList = listCls);
+            NSLog(@"[XHSCommentIPFilter] hooked list %@", NSStringFromClass(listCls));
+        }
+
+        Class floatingCls = XHSIFResolveClass(@[
+            @"_TtC15XYOldNoteModule29NoteCommentFloatingController",
+            @"XYOldNoteModule.NoteCommentFloatingController",
+            @"NoteCommentFloatingController"
+        ]);
+        if (floatingCls) {
+            %init(XHSIFCommentFloatingGroup, XHSIF_NoteCommentFloating = floatingCls);
+            NSLog(@"[XHSCommentIPFilter] hooked floating %@", NSStringFromClass(floatingCls));
+        }
+
+        // UI 兜底默认关；仅用户手动开启后才 hook 全局 Label/Cell，避免和 XHSNative 抢 UILabel
+        if (XHSIFUIFallbackEnabled()) {
+            %init(XHSIFUILabelGroup);
+            %init(XHSIFCellReuseGroup);
+            Class yyLabel = objc_getClass("YYLabel");
+            if (yyLabel) {
+                %init(XHSIFYYLabelGroup);
+            }
+            NSLog(@"[XHSCommentIPFilter] UI fallback hooks ON");
+        }
+
+        NSLog(@"[XHSCommentIPFilter] v1.1 deferred hooks ready");
+    } @catch (NSException *exception) {
+        NSLog(@"[XHSCommentIPFilter] deferred hook failed: %@", exception);
+    }
 }
 
 %ctor {
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    if (![defaults objectForKey:XHSIFDefaultsKeyShowUnknown]) {
-        [defaults setBool:YES forKey:XHSIFDefaultsKeyShowUnknown];
-    }
-    if (![defaults objectForKey:XHSIFDefaultsKeyInvertFilter]) {
-        [defaults setBool:NO forKey:XHSIFDefaultsKeyInvertFilter];
-    }
-    if (![defaults objectForKey:XHSIFDefaultsKeyAllowedRegions]) {
-        [defaults setObject:@"陕西" forKey:XHSIFDefaultsKeyAllowedRegions];
-    }
-    if (![defaults objectForKey:XHSIFDefaultsKeyEnabled]) {
-        [defaults setBool:YES forKey:XHSIFDefaultsKeyEnabled];
-    }
-    if (![defaults objectForKey:XHSIFDefaultsKeyUIFallback]) {
-        [defaults setBool:NO forKey:XHSIFDefaultsKeyUIFallback];
-    }
-    if (![defaults objectForKey:XHSIFDefaultsKeyJSONFilter]) {
-        [defaults setBool:NO forKey:XHSIFDefaultsKeyJSONFilter];
-    }
-    [defaults synchronize];
+    @try {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        NSString *version = [defaults stringForKey:XHSIFDefaultsKeyPluginVersion];
+        if (![version isEqualToString:@"1.1"]) {
+            [defaults setBool:NO forKey:XHSIFDefaultsKeyJSONFilter];
+            [defaults setBool:NO forKey:XHSIFDefaultsKeyUIFallback];
+            [defaults setObject:@"1.1" forKey:XHSIFDefaultsKeyPluginVersion];
+        }
+        if (![defaults objectForKey:XHSIFDefaultsKeyShowUnknown]) {
+            [defaults setBool:YES forKey:XHSIFDefaultsKeyShowUnknown];
+        }
+        if (![defaults objectForKey:XHSIFDefaultsKeyInvertFilter]) {
+            [defaults setBool:NO forKey:XHSIFDefaultsKeyInvertFilter];
+        }
+        if (![defaults objectForKey:XHSIFDefaultsKeyAllowedRegions]) {
+            [defaults setObject:@"陕西" forKey:XHSIFDefaultsKeyAllowedRegions];
+        }
+        if (![defaults objectForKey:XHSIFDefaultsKeyEnabled]) {
+            [defaults setBool:YES forKey:XHSIFDefaultsKeyEnabled];
+        }
+        if (![defaults objectForKey:XHSIFDefaultsKeyUIFallback]) {
+            [defaults setBool:NO forKey:XHSIFDefaultsKeyUIFallback];
+        }
+        if (![defaults objectForKey:XHSIFDefaultsKeyJSONFilter]) {
+            [defaults setBool:NO forKey:XHSIFDefaultsKeyJSONFilter];
+        }
+        [defaults synchronize];
 
-    Class yyLabel = objc_getClass("YYLabel");
-    if (yyLabel) {
-        %init(XHSIFYYLabelGroup);
-    }
+        // 不在 %ctor 里立刻 %init，等 App 进入前台后再装，避开启动闪退
+        [[NSNotificationCenter defaultCenter]
+            addObserverForName:UIApplicationDidBecomeActiveNotification
+                        object:nil
+                         queue:nil
+                    usingBlock:^(__unused NSNotification *note) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                XHSIFInstallDeferredHooks();
+            });
+        }];
 
-    Class containerCls = XHSIFResolveClass(@[
-        @"_TtC15XYOldNoteModule34NoteCommentContainerViewController",
-        @"XYOldNoteModule.NoteCommentContainerViewController",
-        @"NoteCommentContainerViewController"
-    ]);
-    if (containerCls) {
-        %init(XHSIFCommentContainerGroup, XHSIF_NoteCommentContainer = containerCls);
-        NSLog(@"[XHSCommentIPFilter] hooked container %@", NSStringFromClass(containerCls));
-    }
+        // 兜底：若通知未到，5 秒后仍尝试安装
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            XHSIFInstallDeferredHooks();
+        });
 
-    Class listCls = XHSIFResolveClass(@[
-        @"_TtC12XYNoteModule25NoteCommentListController",
-        @"XYNoteModule.NoteCommentListController",
-        @"NoteCommentListController"
-    ]);
-    if (listCls) {
-        %init(XHSIFCommentListGroup, XHSIF_NoteCommentList = listCls);
-        NSLog(@"[XHSCommentIPFilter] hooked list %@", NSStringFromClass(listCls));
+        NSLog(@"[XHSCommentIPFilter] v1.1 loaded (deferred hooks)");
+    } @catch (NSException *exception) {
+        NSLog(@"[XHSCommentIPFilter] ctor failed: %@", exception);
     }
-
-    Class floatingCls = XHSIFResolveClass(@[
-        @"_TtC15XYOldNoteModule29NoteCommentFloatingController",
-        @"XYOldNoteModule.NoteCommentFloatingController",
-        @"NoteCommentFloatingController"
-    ]);
-    if (floatingCls) {
-        %init(XHSIFCommentFloatingGroup, XHSIF_NoteCommentFloating = floatingCls);
-        NSLog(@"[XHSCommentIPFilter] hooked floating %@", NSStringFromClass(floatingCls));
-    }
-
-    %init;
-    NSLog(@"[XHSCommentIPFilter] v1.0 safe hooks, UI fallback=%@, JSON=%@",
-          XHSIFUIFallbackEnabled() ? @"ON" : @"OFF",
-          [defaults boolForKey:XHSIFDefaultsKeyJSONFilter] ? @"ON" : @"OFF");
 }
