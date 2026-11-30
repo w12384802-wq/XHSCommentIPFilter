@@ -11,7 +11,7 @@
     NSString *regions = [[NSUserDefaults standardUserDefaults] stringForKey:XHSIFDefaultsKeyAllowedRegions] ?: @"";
     NSString *mode = [[NSUserDefaults standardUserDefaults] boolForKey:XHSIFDefaultsKeyInvertFilter] ? @"排除" : @"仅显示";
     NSString *message = regions.length > 0
-        ? [NSString stringWithFormat:@"评论IP筛选：%@ %@（数据源过滤，可下滑加载更多）", mode, regions]
+        ? [NSString stringWithFormat:@"评论IP筛选：%@ %@（请关闭后重新打开评论区）", mode, regions]
         : @"评论IP筛选已开启，请填写地区";
 
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -62,7 +62,7 @@
     NSString *regions = [defaults stringForKey:XHSIFDefaultsKeyAllowedRegions] ?: @"";
 
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"小红书评论IP地区筛选"
-                                                                   message:@"填写地区关键词，逗号分隔。如：广东,北京,上海\n任意页面三击屏幕可打开设置"
+                                                                   message:@"填写地区，逗号分隔。保存后请关闭并重新打开评论区。\n任意页面三击可再开设置"
                                                             preferredStyle:UIAlertControllerStyleAlert];
 
     [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
@@ -73,8 +73,12 @@
     [alert addAction:[UIAlertAction actionWithTitle:(enabled ? @"关闭筛选" : @"开启筛选")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
-        [defaults setBool:!enabled forKey:XHSIFDefaultsKeyEnabled];
+        BOOL now = !enabled;
+        [defaults setBool:now forKey:XHSIFDefaultsKeyEnabled];
         [defaults synchronize];
+        if (now) {
+            XHSIFOnFilterEnabledChanged();
+        }
     }]];
 
     [alert addAction:[UIAlertAction actionWithTitle:(showUnknown ? @"隐藏未知地区" : @"显示未知地区")
@@ -91,14 +95,14 @@
         [defaults synchronize];
     }]];
 
-    [alert addAction:[UIAlertAction actionWithTitle:@"保存地区"
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存并开启"
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
         NSString *text = alert.textFields.firstObject.text ?: @"";
         [defaults setObject:text forKey:XHSIFDefaultsKeyAllowedRegions];
         [defaults setBool:YES forKey:XHSIFDefaultsKeyEnabled];
         [defaults synchronize];
-        [XHSSettings showFilterSummaryToast];
+        XHSIFOnFilterEnabledChanged();
     }]];
 
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];

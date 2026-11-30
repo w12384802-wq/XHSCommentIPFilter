@@ -120,8 +120,17 @@ static BOOL XHSIFObjectLooksLikeComment(id obj) {
     if (!obj) {
         return NO;
     }
+    if ([obj isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *dict = (NSDictionary *)obj;
+        return dict[@"ip_location"] != nil || dict[@"ipLocation"] != nil ||
+               dict[@"content"] != nil || dict[@"comment_id"] != nil || dict[@"commentId"] != nil;
+    }
     Class commentClass = XHSIFCommentModelClass();
     if (commentClass && [obj isKindOfClass:commentClass]) {
+        return YES;
+    }
+    NSString *cls = NSStringFromClass([obj class]);
+    if ([cls rangeOfString:@"Comment" options:NSCaseInsensitiveSearch].location != NSNotFound) {
         return YES;
     }
     if ([obj respondsToSelector:@selector(ipLocation)]) {

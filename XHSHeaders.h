@@ -26,6 +26,9 @@
 @interface NoteCommentFloatingController : UIViewController
 @end
 
+@interface XYICommentCardCell : UICollectionViewCell
+@end
+
 // NSUserDefaults Keys（XHSIF 前缀，避免与抖音 CIF 冲突）
 #define XHSIFDefaultsKeyEnabled        @"XHSIFEnabled"
 #define XHSIFDefaultsKeyAllowedRegions @"XHSIFAllowedRegions"
@@ -34,3 +37,11 @@
 #define XHSIFDefaultsKeyUIFallback     @"XHSIFUIFallback"
 #define XHSIFDefaultsKeyJSONFilter     @"XHSIFJSONFilter"
 #define XHSIFDefaultsKeyPluginVersion  @"XHSIFPluginVersion"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+void XHSIFOnFilterEnabledChanged(void);
+#ifdef __cplusplus
+}
+#endif
