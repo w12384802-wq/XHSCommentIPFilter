@@ -366,7 +366,7 @@ static id XHSIFFilterJSONObject(id obj, NSInteger depth) {
         if (depth == 0 && !XHSIFDictLooksLikeCommentResponse(dict)) {
             return dict;
         }
-        NSMutableDictionary *mutable = nil;
+        NSMutableDictionary *mutableDict = nil;
         NSArray *keys = @[ @"comments", @"comment_list", @"commentList", @"sub_comments", @"subComments", @"reply_comments", @"replyComments", @"hot_comments", @"hotComments" ];
         for (NSString *key in dict) {
             id value = dict[key];
@@ -377,13 +377,13 @@ static id XHSIFFilterJSONObject(id obj, NSInteger depth) {
                 replacement = XHSIFFilterJSONObject(value, depth + 1);
             }
             if (replacement != value) {
-                if (!mutable) {
-                    mutable = [dict mutableCopy];
+                if (!mutableDict) {
+                    mutableDict = [dict mutableCopy];
                 }
-                mutable[key] = replacement;
+                mutableDict[key] = replacement;
             }
         }
-        return mutable ?: dict;
+        return mutableDict ?: dict;
     }
     if ([obj isKindOfClass:[NSArray class]]) {
         NSArray *array = obj;
